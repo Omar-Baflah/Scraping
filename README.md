@@ -1,6 +1,29 @@
+<div align="center">
+
 # Arabic ASR Dataset Pipeline
 
-Turns YouTube videos into segment-level Arabic transcripts, for building a dialect speech dataset. Each speech segment is transcribed by two ASR models and lined up against YouTube's own captions, so you can see where the models keep dialect words and where they normalize to Modern Standard Arabic.
+*Resumable YouTube-to-transcript pipeline for building an Arabic dialect speech dataset.*
+
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![CUDA](https://img.shields.io/badge/GPU-CUDA_12.1-76B900?logo=nvidia&logoColor=white)
+![ASR](https://img.shields.io/badge/ASR-Cohere_%2B_Whisper-555)
+
+[Overview](#overview) · [Features](#features) · [Getting started](#getting-started) · [Usage](#usage) · [Output](#output) · [Limitations](#limitations)
+
+</div>
+
+## Overview
+
+General-purpose ASR models and YouTube's auto-captions often "correct" Arabic dialect into Modern Standard Arabic, which loses exactly the words a dialect dataset needs. This pipeline downloads audio from YouTube videos and playlists, splits it at natural pauses, transcribes every segment with two ASR models, and lines the results up against YouTube's own captions. The output shows, segment by segment, where the models keep dialect words and where they normalize them.
+
+## Features
+
+- **Playlist-aware input:** one URL per line. Playlists and `watch?v=...&list=...` links expand to every video.
+- **Overlapped download and transcription:** two download threads run while the GPU transcribes one video at a time.
+- **Two ASR models per segment:** Cohere Transcribe Arabic, run per segment, and faster-whisper `large-v3`, run once over the whole file and aligned to the segments. Both stay loaded (about 8–9 GB of VRAM in float16).
+- **Pause-aware segmentation:** Silero VAD splits at real pauses, with segments capped at 25 s.
+- **Caption comparison:** a word-level diff against YouTube captions after light Arabic normalization (diacritics removed; alef, ya and ta marbuta variants unified).
+- **Resumable:** rerunning skips videos that are already `complete`, retries failed ones, and reuses downloaded audio.
 
 ## How it works
 
@@ -17,14 +40,14 @@ flowchart LR
     F --> J
 ```
 
-- Downloads run in two background threads while the GPU transcribes one video at a time, so the GPU rarely waits on the network.
-- Both models load once and stay resident (about 8–9 GB of VRAM in float16).
-- Each segment is compared word by word with the YouTube captions after light normalization (diacritics removed; alef, ya and ta marbuta variants unified).
-- **Resumable:** rerunning skips videos whose output is already `complete`, retries failed ones, and reuses audio that was already downloaded.
+## Getting started
 
-## Setup
+### Prerequisites
 
-Requires an NVIDIA GPU with about 10 GB of VRAM, plus `ffmpeg` and `yt-dlp` on `PATH`.
+- An NVIDIA GPU with about 10 GB of VRAM
+- [`ffmpeg`](https://ffmpeg.org/) and [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) on `PATH`
+
+### Install
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
@@ -32,11 +55,12 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 ```
 
-The Cohere model class needs `transformers>=5.4`. The first run downloads about 4 GB of model weights.
+> [!NOTE]
+> The Cohere model class needs `transformers>=5.4`. The first run downloads about 4 GB of model weights.
 
 ## Usage
 
-Put one URL per line in `urls.txt`: videos, playlists, or `watch?v=...&list=...` links, which expand to the whole playlist. Lines starting with `#` are ignored. Then run:
+Put one URL per line in `urls.txt`. Lines starting with `#` are ignored. Then run:
 
 ```bash
 python pipeline.py
@@ -49,6 +73,9 @@ python compare_one.py https://youtu.be/VIDEO_ID --minutes 10 [--no-whisper]
 ```
 
 This writes `out/<video_id>/compare.txt`, a readable side-by-side, and `compare.json`.
+
+> [!TIP]
+> If YouTube starts blocking downloads, set `DOWNLOAD_WORKERS = 1` at the top of `pipeline.py` and rerun. Finished videos are skipped and failed ones are retried.
 
 ## Output
 
@@ -72,10 +99,11 @@ One file per video, `data/<video_id>.json`:
 }
 ```
 
-`status` is one of:
-- `complete`
-- `download_failed`: often YouTube bot detection. Set `DOWNLOAD_WORKERS = 1` and rerun.
-- `transcribe_failed`
+| `status` | Meaning |
+|---|---|
+| `complete` | Transcribed; segments are in the file |
+| `download_failed` | Audio could not be downloaded, often because of YouTube bot detection |
+| `transcribe_failed` | Audio downloaded, but a model failed on it |
 
 Audio (`audio/`), raw downloads (`raw/`), captions (`captions/`) and run logs (`logs/`) are kept locally and are not tracked in git.
 
@@ -92,4 +120,6 @@ The tests cover the parts that need no GPU or network: caption parsing, caption�
 
 - There is no accuracy evaluation (WER/CER against human transcripts) yet. The YouTube comparison measures disagreement, not correctness, since YouTube's captions are themselves ASR output.
 - Whisper's text is aligned to the VAD segments by timestamp overlap, so words near segment boundaries can land in the neighbouring segment.
-- Only process videos you have the right to use.
+
+> [!WARNING]
+> Only process videos you have the right to use, and respect YouTube's terms of service.
