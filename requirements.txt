@@ -1,0 +1,8 @@
+# Install PyTorch with CUDA first, e.g.:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+transformers>=5.4.0
+accelerate
+silero-vad
+soundfile
+faster-whisper>=1.2.1
+yt-dlp
