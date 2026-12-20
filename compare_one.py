@@ -6,11 +6,10 @@ Compare three transcripts of the same audio, side by side:
     2. faster-whisper large-v3   - the baseline
     3. YouTube's own captions    - Google ASR
 
-The point is NOT to pick a winner automatically. It is to let you LOOK at
-three columns of Arabic and decide with your own eyes whether the dialect
-survives.
+It does not pick a winner. The output is meant to be read side by side to
+judge whether each model keeps dialect words or normalizes them to MSA.
 
-    python test_one.py https://youtu.be/VIDEO_ID --minutes 10
+    python compare_one.py https://youtu.be/VIDEO_ID --minutes 10
 
 Outputs into ./out/<video_id>/ :
     compare.json   full structured result
@@ -188,7 +187,7 @@ def run_whisper(wav: Path, segs):
 
 # ------------------------------------------------------------------ 5. compare
 def norm(t):
-    t = re.sub(r"[ؐ-ًؚ-ٰٟۖ-ۭ]", "", t or "")
+    t = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", t or "")  # Arabic diacritics only
     t = re.sub(r"[أإآٱ]", "ا", t); t = re.sub(r"[ىی]", "ي", t)
     t = t.replace("ة", "ه").replace("ـ", "")
     return re.sub(r"[^\w\s]", " ", re.sub(r"\s+", " ", t)).strip()
