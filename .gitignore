@@ -1,0 +1,14 @@
+# Pipeline outputs and local state
+audio/
+raw/
+captions/
+data/
+logs/
+out/
+.archive.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/

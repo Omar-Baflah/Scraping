@@ -16,9 +16,6 @@ DOWNLOAD_WORKERS = 2       # gentle. Drop to 1 if YouTube starts blocking you.
 COHERE_MODEL_ID  = "CohereLabs/cohere-transcribe-arabic-07-2026"
 WHISPER_MODEL_ID = "large-v3"   # latest full Whisper as of Aug 2026 - turbo is faster but worse on dialect
 
-for d in (AUDIO_DIR, RAW_DIR, CAP_DIR, DATA_DIR, LOG_DIR):
-    d.mkdir(parents=True, exist_ok=True)
-
 LOG_FILE = LOG_DIR / f"run_{datetime.now():%Y%m%d_%H%M%S}.log"
 _lock = threading.Lock()
 
@@ -40,7 +37,7 @@ def load_url_list():
     lines = [l.strip() for l in URLS_FILE.read_text(encoding="utf-8").splitlines()]
     lines = [l for l in lines if l and not l.startswith("#")]
     if not lines:
-        sys.exit(f"{URLS_FILE} is empty. Paste at least one video or playlist URL.")
+        sys.exit(f"{URLS_FILE} is empty. Add at least one video or playlist URL.")
     return lines
 
 def expand_urls(raw_entries):
@@ -140,6 +137,16 @@ def download_one(video):
         caps, cap_name = parse_vtt(best), best.name
     return wav, caps, cap_name
 
+def is_complete(vid, data_dir=None):
+    """True only if a previous run finished this video. Failed runs are retried."""
+    p = (data_dir or DATA_DIR) / f"{vid}.json"
+    if not p.exists():
+        return False
+    try:
+        return json.loads(p.read_text(encoding="utf-8")).get("status") == "complete"
+    except (OSError, ValueError):
+        return False
+
 def download_worker(work_q, ready_q):
     while True:
         video = work_q.get()
@@ -147,8 +154,8 @@ def download_worker(work_q, ready_q):
             ready_q.put(None)      # tells the GPU stage: this worker is done
             return
         vid = video["id"]
-        if (DATA_DIR / f"{vid}.json").exists():
-            log(f"[{vid}] already fully done, skipping entirely")
+        if is_complete(vid):
+            log(f"[{vid}] already complete, skipping")
             work_q.task_done()
             continue
         try:
@@ -178,7 +185,7 @@ def vad_segments(wav: Path, max_s=25.0, min_s=1.0):
     return segs, audio
 
 def norm(t):
-    t = re.sub(r"[ؐ-ًؚ-ٰٟۖ-ۭ]", "", t or "")
+    t = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", t or "")  # Arabic diacritics only
     t = re.sub(r"[أإآٱ]", "ا", t); t = re.sub(r"[ىی]", "ي", t)
     t = t.replace("ة", "ه").replace("ـ", "")
     return re.sub(r"[^\w\s]", " ", re.sub(r"\s+", " ", t)).strip()
@@ -270,6 +277,8 @@ def transcribe_stage(ready_q, n_workers):
 
 # ------------------------------------------------------------------ main
 def main():
+    for d in (AUDIO_DIR, RAW_DIR, CAP_DIR, DATA_DIR, LOG_DIR):
+        d.mkdir(parents=True, exist_ok=True)
     need("ffmpeg")
     videos = expand_urls(load_url_list())
     if not videos:
